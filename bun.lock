@@ -242,6 +242,19 @@
         "zod": "^4.4.3",
       },
     },
+    "examples/provider-web-search": {
+      "name": "@bread-examples/provider-web-search",
+      "version": "0.0.0",
+      "dependencies": {
+        "@breadai/cli": "workspace:*",
+        "@breadai/core": "workspace:*",
+        "@breadai/provider-llm": "workspace:*",
+        "@breadai/store-sqlite": "workspace:*",
+        "@breadai/transport-http-chunked": "workspace:*",
+        "ollama-ai-provider-v2": "^4",
+        "zod": "^4.4.3",
+      },
+    },
     "examples/remote-agent": {
       "name": "@bread-examples/remote-agent",
       "version": "0.0.0",
@@ -1013,6 +1026,8 @@
     "@bread-examples/otel": ["@bread-examples/otel@workspace:examples/otel"],
 
     "@bread-examples/pipeline": ["@bread-examples/pipeline@workspace:examples/pipeline"],
+
+    "@bread-examples/provider-web-search": ["@bread-examples/provider-web-search@workspace:examples/provider-web-search"],
 
     "@bread-examples/remote-agent": ["@bread-examples/remote-agent@workspace:examples/remote-agent"],
 
