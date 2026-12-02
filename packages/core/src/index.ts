@@ -41,6 +41,8 @@ export type { Graph, GraphMode, GraphQuery, GraphResult } from './storage/graph.
 // external callers should stay on the BreadInstance surface (run/resume/
 // runPipeline/runTask + the registry getters).
 export type { AgentRegistry, RunnerContext } from './runner.js'
+export { fetchPublicHttps, isPublicAddress, pinnedLookup } from './doc-load.js'
+export type { PublicHttpsResult } from './doc-load.js'
 export { resolveModel } from './model-provider.js'
 export type { ModelRef, ProviderRegistry } from './model-provider.js'
 export type {
