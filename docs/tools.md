@@ -38,6 +38,9 @@ At run time the runner merges tools from several sources into one set:
   config-driven pattern — see [plugins.md](./plugins.md).
 - **graph catalog** — each name in `cfg.graph` becomes `core_<name>`. The model sends catalog
   parameters only. Cypher stays in `config.graphCatalog` — see [graph.md](./graph.md).
+- **web** — [`@breadai/web`](./web.md) attaches `plugin_web_fetch` and `plugin_web_search` when
+  the agent opts in. Fetch reads one public page. Search returns titles, URLs, and snippets from
+  [`config.search`](./providers.md#search). Neither ingests a document. `core_doc_load` does.
 
 ## `ToolContext`
 
