@@ -46,7 +46,7 @@ export type { PublicHttpsResult } from './doc-load.js'
 export { resolveSearchClient } from './search.js'
 export type { SearchClient, SearchHit, SearchRegistry } from './search.js'
 export { resolveModel } from './model-provider.js'
-export type { ModelRef, ProviderRegistry } from './model-provider.js'
+export type { ModelRef, ProviderRegistry, ProviderToolRegistry } from './model-provider.js'
 export type {
   DecisionBucket,
   DecisionClient,

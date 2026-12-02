@@ -1,5 +1,5 @@
 import type { LanguageModel } from 'ai'
-import { BreadError, type ProviderRegistry } from '@breadai/core'
+import { BreadError, type ProviderRegistry, type ProviderToolRegistry } from '@breadai/core'
 
 interface CatalogEntry {
   pkg: string
@@ -161,3 +161,63 @@ export const providerLlm: ProviderRegistry = Object.fromEntries(
 // instead of a second hardcoded provider->package map.
 export type { CatalogEntry }
 export const providerEntries: Readonly<Record<string, CatalogEntry>> = ENTRIES
+
+interface ToolBag {
+  tools: Record<string, (options?: Record<string, unknown>) => unknown>
+}
+
+async function oneWebSearchTool(
+  provider: string,
+  entry: CatalogEntry,
+  name: string,
+  call: (tools: ToolBag['tools']) => unknown,
+): Promise<Record<string, unknown>> {
+  const factory = await loadExport(provider, entry)
+  const tools = (factory as unknown as ToolBag).tools
+  if (!tools) {
+    throw new BreadError(`Provider package ${entry.pkg} has no web search tool`, 'PROVIDER_EXPORT_MISSING', { provider })
+  }
+  return { [name]: call(tools) }
+}
+
+const DATED_WEB_SEARCH = /^webSearch_\d{8}$/
+
+function anthropicWebSearch(tools: ToolBag['tools']): unknown {
+  const pinned = tools.webSearch_20260318
+  if (typeof pinned === 'function') return pinned
+  let greatest: string | undefined
+  for (const key of Object.keys(tools)) {
+    if (!DATED_WEB_SEARCH.test(key) || typeof tools[key] !== 'function') continue
+    if (greatest === undefined || key > greatest) greatest = key
+  }
+  return greatest === undefined ? undefined : tools[greatest]
+}
+
+// Vendor web search. Importing this does not enable it. An agent sets model.webSearch: true.
+// Each tool comes from the same default export providerLlm calls.
+export const providerWebSearch: ProviderToolRegistry = {
+  openai: async () =>
+    oneWebSearchTool('openai', ENTRIES.openai!, 'web_search', (tools) => {
+      const webSearch = tools.webSearch
+      if (typeof webSearch !== 'function') {
+        throw new BreadError('Provider package @ai-sdk/openai has no webSearch tool', 'PROVIDER_EXPORT_MISSING', { provider: 'openai' })
+      }
+      return webSearch()
+    }),
+  anthropic: async () =>
+    oneWebSearchTool('anthropic', ENTRIES.anthropic!, 'web_search', (tools) => {
+      const webSearch = anthropicWebSearch(tools)
+      if (typeof webSearch !== 'function') {
+        throw new BreadError('Provider package @ai-sdk/anthropic has no web search tool', 'PROVIDER_EXPORT_MISSING', { provider: 'anthropic' })
+      }
+      return webSearch({ maxUses: 5 })
+    }),
+  google: async () =>
+    oneWebSearchTool('google', ENTRIES.google!, 'google_search', (tools) => {
+      const googleSearch = tools.googleSearch
+      if (typeof googleSearch !== 'function') {
+        throw new BreadError('Provider package @ai-sdk/google has no googleSearch tool', 'PROVIDER_EXPORT_MISSING', { provider: 'google' })
+      }
+      return googleSearch({})
+    }),
+}
