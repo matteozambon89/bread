@@ -43,6 +43,8 @@ export type { Graph, GraphMode, GraphQuery, GraphResult } from './storage/graph.
 export type { AgentRegistry, RunnerContext } from './runner.js'
 export { fetchPublicHttps, isPublicAddress, pinnedLookup } from './doc-load.js'
 export type { PublicHttpsResult } from './doc-load.js'
+export { resolveSearchClient } from './search.js'
+export type { SearchClient, SearchHit, SearchRegistry } from './search.js'
 export { resolveModel } from './model-provider.js'
 export type { ModelRef, ProviderRegistry } from './model-provider.js'
 export type {

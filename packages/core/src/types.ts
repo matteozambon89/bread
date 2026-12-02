@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import type { DecisionQuestion, DecisionRegistry } from './decision.js'
+import type { SearchRegistry } from './search.js'
 import type { EmbeddingRegistry } from './embedding.js'
 import type { ModelRef, ProviderRegistry } from './model-provider.js'
 import type { BlobStore, FileOutput } from './storage/blob-store.js'
@@ -720,6 +721,8 @@ export interface AgentConfig<I, O> {
   // `BreadConfig.providers` on a name collision — e.g. pin this agent to a
   // different region or account without touching the global registry.
   providers?: ProviderRegistry
+  // Optional search-provider override, checked before BreadConfig.search.
+  search?: SearchRegistry
   inputSchema: z.ZodType<I>
   outputSchema: z.ZodType<O>
   output: {
@@ -938,6 +941,11 @@ export interface BreadConfig {
   // built-ins — install @breadai/provider-decisions. Unset throws
   // DECISION_NOT_CONFIGURED; an unknown name throws UNKNOWN_DECISION_PROVIDER.
   decisions?: DecisionRegistry
+  // Search hosts keyed by `{ provider, model }` on an agent's web plugin.
+  // Core has no built-ins — install @breadai/provider-search. The web plugin
+  // receives this registry from its factory. Unset throws SEARCH_NOT_CONFIGURED
+  // when an agent opts into search.
+  search?: SearchRegistry
   // Named embedding-model factories. Separate from `providers` (a LanguageModel).
   // Core has no built-ins — install @breadai/provider-embeddings. Unset is fine.
   // A Postgres embed ref reads this object on document ingest, document search,

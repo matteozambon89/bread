@@ -26,6 +26,9 @@
       "path": "./extensions/ui-orb"
     },
     {
+      "path": "./extensions/web"
+    },
+    {
       "path": "./graphs/neo4j"
     },
     {
@@ -69,6 +72,9 @@
     },
     {
       "path": "./providers/llm"
+    },
+    {
+      "path": "./providers/search"
     },
     {
       "path": "./stores/memory"
