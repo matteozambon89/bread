@@ -1,6 +1,7 @@
 import {
   BreadError,
   fetchPublicHttps,
+  type PublicHttpsResult,
   resolveSearchClient,
   type AgentConfig,
   type BreadPlugin,
@@ -28,6 +29,8 @@ export interface WebFetchOptions {
 
 export interface WebOptions extends WebFetchOptions {
   search?: SearchRegistry
+  /** Test seam. Production calls `fetchPublicHttps`. */
+  load?: (source: string, options?: { urlAllowlist?: readonly string[]; signal?: AbortSignal; maxBytes?: number }) => Promise<PublicHttpsResult>
 }
 
 interface WebAgentSetting {
@@ -92,7 +95,8 @@ function fetchTool(
       const timeout = AbortSignal.timeout(timeoutMs)
       const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout
       try {
-        const result = await fetchPublicHttps(url, {
+        const load = options.load ?? fetchPublicHttps
+        const result = await load(url, {
           ...(options.urlAllowlist ? { urlAllowlist: options.urlAllowlist } : {}),
           maxBytes,
           signal,
