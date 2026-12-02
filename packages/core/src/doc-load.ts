@@ -35,6 +35,66 @@ export interface DocHttpResponse {
   status: number
   location?: string
   body: string
+  headers?: Record<string, string>
+}
+
+export interface PublicHttpsResult {
+  status: number
+  headers: Record<string, string>
+  body: string
+  url: string
+}
+
+interface HopResult extends DocHttpResponse {
+  url: string
+}
+
+const REDIRECT_DISCARD_MAX = 64 * 1024
+
+export async function fetchPublicHttps(
+  source: string,
+  options?: { urlAllowlist?: readonly string[]; signal?: AbortSignal; maxBytes?: number },
+  deps?: DocLoadDeps,
+): Promise<PublicHttpsResult> {
+  let url: URL
+  try {
+    url = new URL(source)
+  } catch {
+    throw new BreadError('core_doc_load only loads public https URLs.', 'DOC_URL_BLOCKED')
+  }
+  const allowlist = options?.urlAllowlist ? [...options.urlAllowlist] : undefined
+  const response = await loadUrl(url, allowlist ? { urlAllowlist: allowlist } : undefined, deps, 0, {
+    ...(options?.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  })
+  return { status: response.status, headers: response.headers ?? {}, body: response.body, url: response.url }
+}
+
+function fetchAborted(): BreadError {
+  return new BreadError('core_doc_load could not fetch the document.', 'DOC_FETCH_FAILED')
+}
+
+// A timeout or the caller signal ends the hop before DNS returns.
+function raceFetchAbort<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work
+  if (signal.aborted) {
+    void work.catch(() => {})
+    return Promise.reject(fetchAborted())
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(fetchAborted())
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
 }
 
 export interface DocLoadDeps {
@@ -82,7 +142,10 @@ export async function loadDocumentSource(
   deps?: DocLoadDeps,
 ): Promise<string> {
   const url = parseSourceUrl(source)
-  if (url) return loadUrl(url, options, deps, 0)
+  if (url) {
+    const response = await loadUrl(url, options, deps, 0)
+    return response.body
+  }
   return loadFile(source, options?.fileRoot)
 }
 
@@ -98,12 +161,19 @@ function parseSourceUrl(source: string): URL | null {
   return url
 }
 
+interface HopLimits {
+  maxBytes?: number
+  signal?: AbortSignal
+}
+
 async function loadUrl(
   url: URL,
   options: DocumentConfig | undefined,
   deps: DocLoadDeps | undefined,
   redirectsFollowed: number,
-): Promise<string> {
+  limits?: HopLimits,
+): Promise<HopResult> {
+  if (limits?.signal?.aborted) throw fetchAborted()
   if (url.protocol !== 'https:') {
     throw new BreadError('core_doc_load only loads public https URLs.', 'DOC_URL_BLOCKED')
   }
@@ -114,16 +184,18 @@ async function loadUrl(
   if (!hostAllowed(hostname, options?.urlAllowlist)) {
     throw new BreadError('core_doc_load host is not in urlAllowlist.', 'DOC_URL_BLOCKED')
   }
-  const pinned = await pinnedAddress(hostname, deps)
-  const request = deps?.request ?? productionRequest
+  const pinned = await pinnedAddress(hostname, deps, limits?.signal)
   let response: DocHttpResponse
   try {
-    response = await request(url, pinned)
+    response = await requestHop(url, pinned, deps, limits)
   } catch (err) {
     if (err instanceof BreadError) throw err
     throw new BreadError('core_doc_load could not fetch the document.', 'DOC_FETCH_FAILED')
   }
   if (REDIRECT_STATUSES.has(response.status)) {
+    if (Buffer.byteLength(response.body) > REDIRECT_DISCARD_MAX) {
+      throw new BreadError('core_doc_load could not fetch the document.', 'DOC_FETCH_FAILED')
+    }
     if (redirectsFollowed >= MAX_REDIRECTS) {
       throw new BreadError('core_doc_load stops after 5 redirect hops.', 'DOC_URL_BLOCKED')
     }
@@ -137,12 +209,25 @@ async function loadUrl(
     } catch {
       throw new BreadError('core_doc_load redirect Location is not a URL.', 'DOC_URL_BLOCKED')
     }
-    return loadUrl(next, options, deps, redirectsFollowed + 1)
+    return loadUrl(next, options, deps, redirectsFollowed + 1, limits)
   }
   if (response.status < 200 || response.status >= 300) {
     throw new BreadError(`Failed to fetch document: HTTP ${response.status}.`, 'DOC_FETCH_FAILED')
   }
-  return response.body
+  if (limits?.maxBytes !== undefined && Buffer.byteLength(response.body) > limits.maxBytes) {
+    throw new BreadError('core_doc_load could not fetch the document.', 'DOC_FETCH_FAILED')
+  }
+  return { ...response, url: url.href }
+}
+
+async function requestHop(
+  url: URL,
+  pinned: string,
+  deps: DocLoadDeps | undefined,
+  limits: HopLimits | undefined,
+): Promise<DocHttpResponse> {
+  if (deps?.request) return deps.request(url, pinned)
+  return productionRequest(url, pinned, limits)
 }
 
 function hostAllowed(hostname: string, allowlist: readonly string[] | undefined): boolean {
@@ -151,7 +236,7 @@ function hostAllowed(hostname: string, allowlist: readonly string[] | undefined)
   return allowlist.some((entry) => stripBrackets(entry).toLowerCase() === host)
 }
 
-async function pinnedAddress(hostname: string, deps: DocLoadDeps | undefined): Promise<string> {
+async function pinnedAddress(hostname: string, deps: DocLoadDeps | undefined, signal?: AbortSignal): Promise<string> {
   const literal = ipLiteral(hostname)
   if (literal) {
     if (!isPublicAddress(literal)) {
@@ -165,7 +250,7 @@ async function pinnedAddress(hostname: string, deps: DocLoadDeps | undefined): P
   const resolve = deps?.resolve ?? resolveHost
   let found: readonly string[]
   try {
-    found = await resolve(hostname)
+    found = await raceFetchAbort(resolve(hostname), signal)
   } catch (err) {
     if (err instanceof BreadError) throw err
     throw new BreadError('core_doc_load could not resolve the host.', 'DOC_URL_BLOCKED')
@@ -190,9 +275,10 @@ async function resolveHost(hostname: string): Promise<string[]> {
   return records.map((record) => record.address)
 }
 
-function productionRequest(url: URL, address: string): Promise<DocHttpResponse> {
+function productionRequest(url: URL, address: string, limits?: HopLimits): Promise<DocHttpResponse> {
   const hostname = stripBrackets(url.hostname)
   const lookupFn = pinnedLookup(address)
+  const cap = limits?.maxBytes
   return new Promise((resolve, reject) => {
     const req = httpsRequest(
       {
@@ -208,19 +294,49 @@ function productionRequest(url: URL, address: string): Promise<DocHttpResponse> 
         lookup: lookupFn,
       },
       (res) => {
-        collectResponse(res).then(resolve, reject)
+        collectResponse(res, cap).then(resolve, (err) => {
+          req.destroy()
+          reject(err)
+        })
       },
     )
+    const abort = () => {
+      req.destroy()
+      reject(new BreadError('core_doc_load could not fetch the document.', 'DOC_FETCH_FAILED'))
+    }
+    if (limits?.signal) {
+      if (limits.signal.aborted) abort()
+      else limits.signal.addEventListener('abort', abort, { once: true })
+    }
     req.on('error', reject)
     req.end()
   })
 }
 
-function collectResponse(res: IncomingMessage): Promise<DocHttpResponse> {
+function headerMap(res: IncomingMessage): Record<string, string> {
+  const headers: Record<string, string> = {}
+  for (const [name, value] of Object.entries(res.headers)) {
+    if (value === undefined) continue
+    headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value
+  }
+  return headers
+}
+
+function collectResponse(res: IncomingMessage, maxBytes: number | undefined): Promise<DocHttpResponse> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
+    let size = 0
     res.on('data', (chunk: Buffer | string) => {
-      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
+      const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      size += buffer.length
+      const redirect = REDIRECT_STATUSES.has(res.statusCode ?? 0)
+      const cap = redirect ? REDIRECT_DISCARD_MAX : maxBytes
+      if (cap !== undefined && size > cap) {
+        res.destroy()
+        reject(new BreadError('core_doc_load could not fetch the document.', 'DOC_FETCH_FAILED'))
+        return
+      }
+      chunks.push(buffer)
     })
     res.on('end', () => {
       const raw = res.headers.location
@@ -228,6 +344,7 @@ function collectResponse(res: IncomingMessage): Promise<DocHttpResponse> {
       resolve({
         status: res.statusCode ?? 0,
         ...(location ? { location } : {}),
+        headers: headerMap(res),
         body: Buffer.concat(chunks).toString('utf8'),
       })
     })
@@ -316,10 +433,21 @@ function isPublicIPv6(groups: Eight): boolean {
   if (groups[7] === 1 && groups.slice(0, 7).every((part) => part === 0)) return false
   const high = groups[0]
   const second = groups[1]
+  // IPv4-compatible ::/96. IPv4-mapped addresses are handled before this function.
+  if (groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) {
+    return false
+  }
   if ((high & 0xfe00) === 0xfc00) return false
   if ((high & 0xffc0) === 0xfe80) return false
+  if ((high & 0xffc0) === 0xfec0) return false
   if ((high & 0xff00) === 0xff00) return false
   if (high === 0x2001 && second === 0x0db8) return false
+  if (high === 0x2002) return false
+  if (high === 0x2001 && second === 0) return false
+  if (high === 0x64 && second === 0xff9b && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) {
+    return false
+  }
+  if (high === 0x64 && second === 0xff9b && groups[2] === 1) return false
   return true
 }
 
