@@ -156,6 +156,8 @@ The CLI loader (`packages/server/src/loader.ts`) attaches private fields to each
   ordered array of `ProviderRegistry` objects and returns the first match — agent → global →
   `UNKNOWN_PROVIDER`. Core has no built-ins of its own; `@breadai/provider-llm` supplies the 21
   lazy provider factories as a `ProviderRegistry` to spread into `config.providers`.
+  `providerWebSearch` is a separate export. It attaches only when `model.webSearch` is
+  exactly `true`, and only on `streamText`.
 - **Decisions** — `BreadConfig.decisions` is a `DecisionRegistry` defined in core
   (`packages/core/src/decision.ts`). A `decision` pipeline step calls `systemOne` and records
   `{ label, answer }` on the step-end crumb without replacing the value passed onward.

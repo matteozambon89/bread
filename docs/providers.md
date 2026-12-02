@@ -171,7 +171,7 @@ passes a function.
 ## Search
 
 `config.search` is a `SearchRegistry`: a provider name to a factory that takes a model id and
-returns a `SearchClient`. The client has one method, `search({ query, limit })`, and returns
+returns a `SearchClient`. The client has one method, `search({ query, limit, signal? })`, and returns
 `{ title, url, snippet }[]`. Core ships no hosts. An unset registry throws `SEARCH_NOT_CONFIGURED`.
 An unknown name throws `UNKNOWN_SEARCH_PROVIDER`.
 
@@ -189,7 +189,7 @@ dropped.
 | `brave` | `web` | `BRAVE_API_KEY` in `X-Subscription-Token`. Web results only. |
 | `tavily` | `basic`, `fast`, `advanced`, `ultra-fast` | `TAVILY_API_KEY` as Bearer. The key is not a JSON field. |
 | `exa` | `auto`, `fast`, `deep` | `EXA_API_KEY` as Bearer. No page-contents payload. |
-| `parallel` | `turbo`, `fast`, `basic`, `advanced` | `PARALLEL_API_KEY` in `x-api-key`. |
+| `parallel` | `turbo`, `fast`, `basic`, `advanced` | `PARALLEL_API_KEY` in `x-api-key`. The query is copied into `objective` and `search_queries`. |
 | `you` | `web` | `YDC_API_KEY` in `X-API-Key`. |
 | `linkup` | `web` | `LINKUP_API_KEY` as Bearer. |
 | `perplexity` | `web` | `PERPLEXITY_API_KEY` as Bearer on `POST /search`. This is the result API, not the Sonar chat model. |
@@ -227,4 +227,55 @@ The Bing-index result list is the `microsoft` key. Yahoo BOSS shut down on 31 Ma
 Ecosia, and Startpage have no header-auth results API. Mojeek, SerpAPI, SearchAPI, Zenserp,
 ScaleSERP, ScrapingDog, and CrawlerData document the credential as a query parameter. An
 operator can front one of those with `search-compatible`. OpenAI web search, Anthropic web
-search, and Google Search grounding are model tools, not this registry.
+search, and Google Search grounding are model tools, documented under
+[provider web search](#provider-web-search). They are not keys in this registry.
+
+## Provider web search
+
+`@breadai/provider-llm` does not enable vendor web search by being imported.
+`providerLlm` only builds language models. The vendor tools are a separate export,
+`providerWebSearch`, and they run only when an agent sets `model.webSearch: true`.
+
+```ts
+import { providerLlm, providerWebSearch } from '@breadai/provider-llm'
+
+export default defineConfig({
+  providers: providerLlm,
+  providerTools: providerWebSearch,
+})
+```
+
+```ts
+model: {
+  provider: 'anthropic',
+  model: 'claude-opus-4-8',
+  webSearch: true,
+}
+```
+
+`true` is the only value that turns the tool on. Omitted, `false`, and any other value do not.
+`providerOptions.webSearch` does not turn it on. `permissions.allow`, `permissions.ask`, and
+`permissions.deny` do not see these tools, so an allowlist is not a closed set while the flag
+is on. The flag is the only gate. The model chooses the query from the conversation and sends
+it to that provider's search service on the same account as the language-model call. Bread
+does not redact that query and does not fetch the source URLs.
+
+The built-ins are `openai`, `anthropic`, and `google`. Each returns one tool from the same
+default instance `providerLlm` uses. OpenAI attaches `webSearch`. Anthropic calls
+`webSearch_20260318` when that function exists, otherwise the greatest `webSearch_YYYYMMDD`
+key, with `maxUses: 5`. Google attaches `googleSearch` for web results only. The model id
+does not select a different tool. An unknown provider throws `WEB_SEARCH_NOT_SUPPORTED` and
+lists the registered keys.
+
+`generateObject` and tasks ignore the flag. When `model.webSearch` is true and the agent's
+`providers` map has that provider name, bread throws `WEB_SEARCH_NOT_SUPPORTED` and does not
+call the tool factory.
+
+A returned tool that has `execute` is rejected before the model call. A collision is only an
+exact assembled key `web_search` or `google_search`. An agent tool named `web_search` is
+`tool_web_search` and does not throw. Source
+crumbs carry `url` and an optional plain-text `title`. Only `http` and `https` URLs without
+a username or password are kept. A URL longer than 2000 characters is dropped, not
+truncated. Titles are capped at 300 characters. At most eight sources are emitted for one
+`streamText` call. Google's `renderedContent` HTML is not stored and is not a crumb. Hidden
+and mediate supervisors do not forward source crumbs.

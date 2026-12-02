@@ -108,3 +108,6 @@ length over 72, counting a code point above 255 as two. `turbo` rejects over 200
 Neither truncates.
 
 See [providers.md](./providers.md#search) for the twenty keys and the engines that are not keys.
+OpenAI, Anthropic, and Google also offer web search as a model tool. That is a different
+grant, `model.webSearch`, documented in [providers.md](./providers.md#provider-web-search).
+It does not call `plugin_web_fetch` or `plugin_web_search`.

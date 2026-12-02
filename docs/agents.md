@@ -30,6 +30,7 @@ export default defineAgent({
 | `permissions?` | `{ allow?, ask?, deny? }` | Selector lists gating the agent's tools — see [Permissions](#permissions). |
 | `steps?` | `{ max }` | Max tool-call steps per run (default 20). |
 | `documents?` | `{ urlAllowlist?: string[], fileRoot?: string }` | Attach the `core_doc_*` tools (requires a store with document support). `core_doc_load` loads public https URLs only. `urlAllowlist` is an optional list of exact hostnames (case-insensitive, no wildcards or ports): omit it to allow any public https host, or pass `[]` to deny every URL. Local files are off unless `fileRoot` is one directory; a relative `fileRoot` resolves from the process cwd. |
+| `model.webSearch?` | `true` | Attach the provider's web-search tool on `streamText` only. `true` is the only grant. `permissions` does not see the tool. See [providers.md](./providers.md#provider-web-search). |
 | `tasks?` | `string[]` | Ids of one-shot tasks to expose as tools, resolved from the task registry — see [tasks.md](./tasks.md). |
 | `graph?` | `string[]` | Catalog query names to expose as `core_<name>` tools. Cypher stays on `config.graphCatalog` — see [graph.md](./graph.md). |
 | `plugins?` | `Record<string, unknown>` | Opaque, per-plugin agent config, keyed by plugin name — e.g. `{ memory: {} }` or `{ mcp_client: { servers: [...] } }`. Core never inspects the contents; see [memory.md](./memory.md) and [mcp-client.md](./mcp-client.md). |
