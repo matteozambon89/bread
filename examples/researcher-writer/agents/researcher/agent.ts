@@ -9,4 +9,15 @@ export default defineAgent({
   inputSchema: z.string(),
   outputSchema: z.string(),
   output: { format: 'text' },
+  plugins: {
+    web: {
+      fetch: true,
+      search: {
+        provider: process.env.BREAD_SEARCH_PROVIDER ?? 'brave',
+        model: process.env.BREAD_SEARCH_MODEL ?? 'web',
+      },
+    },
+  },
+  // Exact selectors are the egress grant. A glob such as plugin:web/* leaves ask in place.
+  permissions: { allow: ['plugin:web/fetch', 'plugin:web/search'] },
 })
