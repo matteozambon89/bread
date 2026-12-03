@@ -114,6 +114,7 @@ export default {
           { text: 'Auth', link: '/auth' },
           { text: 'OTel', link: '/otel' },
           { text: 'Memory', link: '/memory' },
+          { text: 'Web', link: '/web' },
           { text: 'AG-UI', link: '/ag-ui' },
           { text: 'Orb', link: '/orb' },
         ],

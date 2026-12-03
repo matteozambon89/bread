@@ -14,7 +14,12 @@ export interface ModelRef {
   // the caller repeat the provider name. Not validated by bread — the
   // provider package validates its own shape.
   providerOptions?: Record<string, JSONValue>
+  // Exact true attaches config.providerTools for this provider on streamText.
+  // modelCallOptions does not forward this field.
+  webSearch?: boolean
 }
+
+export type ProviderToolRegistry = Record<string, (modelId: string) => Promise<Record<string, unknown>>>
 
 // A named-instance registry: keys are provider names as referenced by
 // `model.provider`, values are callable AI SDK provider instances (or any

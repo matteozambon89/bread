@@ -58,6 +58,7 @@ Server runners do not read stdin for init or add.
 | `@breadai/test-utils` | `packages/test-utils` | Private test harness (`makeBread`, mock models, `storeContractCases`) — not published |
 | `@breadai/otel` | `extensions/otel` | OpenTelemetry plugin |
 | `@breadai/memory` | `extensions/memory` | Memory plugin with a store, graph, or combined backend (`memorize`, `recall`, `forget`, `dream`) |
+| `@breadai/web` | `extensions/web` | Opt-in `plugin_web_fetch` and `plugin_web_search`. Search resolves the registry passed to `web({ search })`. The agent search registry is checked first. `config.search` is not copied in |
 | `@breadai/store-postgres` | `stores/postgres` | Postgres `BreadStore` (default; optional pgvector) |
 | `@breadai/store-sqlite` | `stores/sqlite` | SQLite store via `bun:sqlite` |
 | `@breadai/store-memory` | `stores/memory` | In-memory store (tests, ephemeral) |
@@ -67,6 +68,7 @@ Server runners do not read stdin for init or add.
 | `@breadai/provider-catalog` | `providers/catalog` | Re-exports `providerLlm` and `providerEntries` from `@breadai/provider-llm` |
 | `@breadai/provider-embeddings` | `providers/embeddings` | 16 embedding providers as an `EmbeddingRegistry` (`providerEmbeddings`) for `config.embeddings` |
 | `@breadai/provider-decisions` | `providers/decisions` | System One hosts as a `DecisionRegistry` (`providerDecisions`) for `config.decisions` |
+| `@breadai/provider-search` | `providers/search` | Search hosts as a `SearchRegistry` (`providerSearch`) for `config.search` |
 | `@breadai/protocol-ag-ui` | `protocols/ag-ui` | AG-UI protocol |
 | `@breadai/protocol-a2a-server` | `protocols/a2a-server` | Agent-to-agent (A2A) protocol |
 | `@breadai/protocol-mcp-client` | `protocols/mcp-client` | Consume MCP servers (config-level + per-agent `cfg.plugins.mcp_client`) |
@@ -154,10 +156,17 @@ The CLI loader (`packages/server/src/loader.ts`) attaches private fields to each
   ordered array of `ProviderRegistry` objects and returns the first match — agent → global →
   `UNKNOWN_PROVIDER`. Core has no built-ins of its own; `@breadai/provider-llm` supplies the 21
   lazy provider factories as a `ProviderRegistry` to spread into `config.providers`.
+  `providerWebSearch` is a separate export. It attaches only when `model.webSearch` is
+  exactly `true`, and only on `streamText`.
 - **Decisions** — `BreadConfig.decisions` is a `DecisionRegistry` defined in core
   (`packages/core/src/decision.ts`). A `decision` pipeline step calls `systemOne` and records
   `{ label, answer }` on the step-end crumb without replacing the value passed onward.
   `@breadai/provider-decisions` fills the registry. Core does not import that package.
+- **Search** — `BreadConfig.search` is a `SearchRegistry` (`packages/core/src/search.ts`):
+  `(modelId) => SearchClient`. `@breadai/provider-search` fills it. `@breadai/web` resolves the
+  registry passed to `web({ search })`. The agent search registry is checked first.
+  `config.search` is not copied into the plugin. Core does not import that package.
+  See [`docs/providers.md`](./docs/providers.md) and [`docs/web.md`](./docs/web.md).
 - **Embeddings** — `BreadConfig.embeddings` is an `EmbeddingRegistry`
   (`packages/core/src/embedding.ts`): `(modelId) => EmbeddingModel`. It is not
   `config.providers`. `@breadai/provider-embeddings` fills it. Postgres `embed`

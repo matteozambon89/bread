@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { describe, expect, test } from 'bun:test'
-import { isPublicAddress, loadDocumentSource, pinnedLookup, type DocLoadDeps } from '../src/doc-load.js'
+import { fetchPublicHttps, isPublicAddress, loadDocumentSource, pinnedLookup, type DocLoadDeps } from '../src/doc-load.js'
 import { BreadError } from '../src/types.js'
 
 const BLOCKED: readonly string[] = [
@@ -59,6 +59,12 @@ const BLOCKED: readonly string[] = [
   '::ffff:7f00:1',
   '[::1]',
   'fe80::1%eth0',
+  'fec0::1',
+  '2002:0a00:1::',
+  '64:ff9b::a00:1',
+  '64:ff9b:1::',
+  '2001:0:1::',
+  '::10.0.0.1',
 ]
 
 const PUBLIC: readonly string[] = [
@@ -84,7 +90,6 @@ const PUBLIC: readonly string[] = [
   '2001:db9::1',
   'fbff::1',
   'fe00::1',
-  'fec0::1',
   '::ffff:1.1.1.1',
   '::ffff:8.8.8.8',
   '::ffff:101:101',
@@ -574,5 +579,77 @@ describe('core_doc_load files', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('fetchPublicHttps', () => {
+  test('a redirect body over 65536 bytes is not followed', async () => {
+    const requested: string[] = []
+    await expect(fetchPublicHttps('https://example.com/start', {}, {
+      resolve: async () => ['1.1.1.1'],
+      request: async (url) => {
+        requested.push(url.href)
+        return { status: 302, location: 'https://example.com/next', body: 'x'.repeat(65537) }
+      },
+    })).rejects.toMatchObject({ code: 'DOC_FETCH_FAILED' })
+    expect(requested).toEqual(['https://example.com/start'])
+  })
+
+  test('a 200 over maxBytes rejects', async () => {
+    await expect(fetchPublicHttps('https://example.com/a', { maxBytes: 4 }, {
+      resolve: async () => ['1.1.1.1'],
+      request: async () => ({ status: 200, headers: { 'content-type': 'text/plain' }, body: 'hello' }),
+    })).rejects.toMatchObject({ code: 'DOC_FETCH_FAILED' })
+  })
+
+  test('a 200 within the cap returns status, headers, body, and the final url', async () => {
+    const result = await fetchPublicHttps('https://example.com/start', { maxBytes: 100 }, {
+      resolve: async () => ['1.1.1.1'],
+      request: async (url) => {
+        if (url.pathname === '/start') {
+          return { status: 302, location: 'https://cdn.example/page', headers: { location: 'https://cdn.example/page' }, body: '' }
+        }
+        return { status: 200, headers: { 'content-type': 'text/plain' }, body: 'page' }
+      },
+    })
+    expect(result).toEqual({
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+      body: 'page',
+      url: 'https://cdn.example/page',
+    })
+  })
+
+  test('an already-aborted signal rejects before lookup', async () => {
+    let looked = false
+    let requested = false
+    await expect(fetchPublicHttps('https://example.com/', { signal: AbortSignal.abort() }, {
+      resolve: async () => {
+        looked = true
+        return ['1.1.1.1']
+      },
+      request: async () => {
+        requested = true
+        return { status: 200, body: 'x' }
+      },
+    })).rejects.toMatchObject({ code: 'DOC_FETCH_FAILED' })
+    expect(looked).toBe(false)
+    expect(requested).toBe(false)
+  })
+
+  test('an abort during dns ends the fetch before lookup returns', async () => {
+    const controller = new AbortController()
+    let requested = false
+    const pending = fetchPublicHttps('https://example.com/', { signal: controller.signal }, {
+      resolve: () => new Promise(() => {
+        queueMicrotask(() => controller.abort())
+      }),
+      request: async () => {
+        requested = true
+        return { status: 200, body: 'x' }
+      },
+    })
+    await expect(pending).rejects.toMatchObject({ code: 'DOC_FETCH_FAILED' })
+    expect(requested).toBe(false)
   })
 })

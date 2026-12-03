@@ -10,6 +10,7 @@ import {
   streamText,
 } from 'ai'
 import { modelCallOptions, resolveModel } from './model-provider.js'
+import { mergeProviderWebSearch, sourceCrumb, stripRenderedContent } from './provider-tools.js'
 import {
   decideRetry,
   runAfterRunChain,
@@ -285,12 +286,14 @@ export async function* continueRun(
       suspendedLoops.length = 0
       supervisorRuntime?.takeHeldCrumbs()
       loopRuntime?.takeHeldCrumbs()
+      const streamTools = await mergeProviderWebSearch(cfg, ctx.providerTools, aiTools)
+      const streamHasTools = Object.keys(streamTools).length > 0
       const streamResult = streamText({
         model,
         messages,
         maxRetries: cfg.errorHandling?.retry?.attempts ?? 2,
         stopWhen,
-        ...(hasTools ? { tools: aiTools } : {}),
+        ...(streamHasTools ? { tools: streamTools as ToolSet } : {}),
         ...(system ? { instructions: system } : {}),
         ...(ctx.signal ? { abortSignal: ctx.signal } : {}),
         ...modelCallOptions(cfg.model),
@@ -298,6 +301,7 @@ export async function* continueRun(
 
       let fullText = ''
       const files: FileOutput[] = []
+      const sources = { count: 0 }
       // Set when the model calls a human or ask-gated tool: the run suspends
       // after this stream instead of executing it.
       let pending: { kind: 'input' | 'approval'; toolCallId: string; toolName: string; args: unknown } | null =
@@ -430,6 +434,9 @@ export async function* continueRun(
               })
             }
           }
+        } else if (part.type === 'source') {
+          const crumb = sourceCrumb(part as { url?: unknown; title?: unknown }, crumbBase(agentId, runId, sessionId), sources)
+          if (crumb) yield crumb
         } else if (part.type === 'abort') {
           // streamText closes with an in-band abort part instead of rejecting
           // the iterator. Rethrow so the catch's cancelled-run path fires.
@@ -453,7 +460,7 @@ export async function* continueRun(
       const responseMessages = await streamResult.responseMessages
       const responseRows = responseMessages.map((rm) => ({
         role: rm.role,
-        content: rm.content,
+        content: stripRenderedContent(rm.content),
         timestamp: nowMs(),
       }))
 

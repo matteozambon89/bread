@@ -16,7 +16,8 @@ the moving parts.
 | `@breadai/provider-llm` | The 21 language-model providers as a `ProviderRegistry`. `@breadai/provider-catalog` re-exports it — see [providers.md](./providers.md) |
 | `@breadai/provider-embeddings` | 16 embedding providers as an `EmbeddingRegistry` for `config.embeddings` — see [providers.md](./providers.md#embedding-models) and [store.md](./store.md#semantic-vector-search) |
 | `@breadai/provider-decisions` | System One hosts as a `DecisionRegistry` for `config.decisions` — see [decisions.md](./decisions.md) |
-| `@breadai/memory`, `@breadai/otel`, `@breadai/protocol-ag-ui`, `@breadai/protocol-a2a-server`, `@breadai/a2ui`, `@breadai/protocol-mcp-client`, `@breadai/protocol-mcp-server` | Plugins |
+| `@breadai/provider-search` | Search hosts as a `SearchRegistry` for `config.search` — see [providers.md](./providers.md#search) |
+| `@breadai/memory`, `@breadai/otel`, `@breadai/web`, `@breadai/protocol-ag-ui`, `@breadai/protocol-a2a-server`, `@breadai/a2ui`, `@breadai/protocol-mcp-client`, `@breadai/protocol-mcp-server` | Plugins |
 | `@breadai/auth-api-key`, `@breadai/auth-jwt`, `@breadai/auth-oauth2`, `@breadai/auth-trusted` | Standalone `BreadAuthStrategy`/`BreadSigner` factories — not plugins themselves; wrap with `@breadai/server`'s `authPlugin()` to attach — see [auth.md](./auth.md) |
 | `@breadai/transport-http-chunked`, `@breadai/transport-http-sse` | HTTP ingress `BreadTransport`s — `mount()` the four streaming routes + `remoteAgent()` for `config.remoteAgents` (`transports/http-chunked`, `transports/http-sse`) — see [transports.md](./transports.md) |
 | `@breadai/transport-redis` | Redis Streams `BreadTransport` — cross-replica crumb fan-out, no `mount` (`transports/redis`) |
@@ -30,9 +31,9 @@ folders, each with its own `@breadai/*` npm prefix:
 | Folder | npm packages | Covers |
 |--------|--------------|--------|
 | `stores/` | `@breadai/store-postgres`, `@breadai/store-sqlite`, `@breadai/store-memory` | `BreadStore` backends — see [store.md](./store.md) |
-| `providers/` | `@breadai/provider-llm`, `@breadai/provider-catalog`, `@breadai/provider-embeddings`, `@breadai/provider-decisions` | Language-model registries, the embedding `EmbeddingRegistry`, and the System One `DecisionRegistry`. `provider-catalog` re-exports `provider-llm` — see [providers.md](./providers.md) and [decisions.md](./decisions.md) |
+| `providers/` | `@breadai/provider-llm`, `@breadai/provider-catalog`, `@breadai/provider-embeddings`, `@breadai/provider-decisions`, `@breadai/provider-search` | Language-model registries, the embedding `EmbeddingRegistry`, the System One `DecisionRegistry`, and the search `SearchRegistry`. `provider-catalog` re-exports `provider-llm` — see [providers.md](./providers.md) and [decisions.md](./decisions.md) |
 | `protocols/` | `@breadai/protocol-ag-ui`, `@breadai/protocol-a2a-server`, `@breadai/protocol-mcp-client`, `@breadai/protocol-mcp-server` | Wire-protocol adapters (`BreadPlugin`s) |
-| `extensions/` | `@breadai/memory`, `@breadai/otel`, `@breadai/a2ui` (attach as `BreadPlugin`s); `@breadai/auth-api-key`, `@breadai/auth-jwt`, `@breadai/auth-oauth2`, `@breadai/auth-trusted` (standalone auth factories, see [auth.md](./auth.md)) | Memory, observability, UI generation, auth strategies/signers |
+| `extensions/` | `@breadai/memory`, `@breadai/otel`, `@breadai/web`, `@breadai/a2ui` (attach as `BreadPlugin`s); `@breadai/auth-api-key`, `@breadai/auth-jwt`, `@breadai/auth-oauth2`, `@breadai/auth-trusted` (standalone auth factories, see [auth.md](./auth.md)) | Memory, web fetch and search, observability, UI generation, auth strategies/signers |
 | `transports/` | `@breadai/transport-http-chunked`, `@breadai/transport-http-sse`, `@breadai/transport-redis`, `@breadai/transport-stdout` | `BreadTransport` implementations — see [transports.md](./transports.md) |
 | `graphs/` | `@breadai/graph-neo4j` | `Graph` driver. Not a `BreadStore` — see [graph.md](./graph.md) |
 
@@ -81,11 +82,13 @@ view, the log, and the NDJSON stream are the same well-defined stream. The store
 A run is a stream of typed **crumbs** (the project lexicon — Crumb, Plugin — is defined
 in the [glossary](./glossary.md)):
 
-`agent:run:start` · `text:delta` · `reasoning:delta` · `file:generated` · `tool:call` ·
+`agent:run:start` · `text:delta` · `source` · `reasoning:delta` · `file:generated` · `tool:call` ·
 `tool:input:start` · `tool:input:delta` · `tool:input:end` · `tool:result` · `tool:result:partial` ·
 `tool:error` · `human:required` · `human:resumed` · `subagent:run:start` · `subagent:run:end` ·
 `pipeline:step:start` · `pipeline:step:end` · `loop:start` · `loop:iteration:start` ·
 `loop:iteration:end` · `loop:end` · `task:start` · `task:end` · `agent:run:end` · `agent:error`.
+
+A `source` crumb carries `url` and an optional `title`.
 
 A run that calls a human tool ends its stream at `human:required`; [`resume`](./hitl.md) replays it
 from the store and returns the continuation starting with `human:resumed`.

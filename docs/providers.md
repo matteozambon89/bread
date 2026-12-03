@@ -167,3 +167,115 @@ Nothing is pasted into a later run.
 passes a function.
 `ollama` reads optional `OLLAMA_BASE_URL` via `createOllama({ baseURL })`.
 `baseten` embeddings call `createBaseten({ modelURL })` with `BASETEN_MODEL_URL`.
+
+## Search
+
+`config.search` is a `SearchRegistry`: a provider name to a factory that takes a model id and
+returns a `SearchClient`. The client has one method, `search({ query, limit, signal? })`, and returns
+`{ title, url, snippet }[]`. Core ships no hosts. An unset registry throws `SEARCH_NOT_CONFIGURED`.
+An unknown name throws `UNKNOWN_SEARCH_PROVIDER`.
+
+Install [`@breadai/provider-search`](https://www.npmjs.com/package/@breadai/provider-search) and
+pass the same object to `config.search` and to [`web({ search })`](./web.md). Importing the
+package calls nothing. Each factory reads its env vars inside `search()`.
+
+The key is the host that returns a result list, not the name of a consumer search engine. The
+model id is an allowlist and is never part of the origin. An unknown model throws. A query is one
+JSON field or one query-string parameter, never a path segment. Page text and written answers are
+dropped.
+
+| Key | Models | Auth |
+| --- | --- | --- |
+| `brave` | `web` | `BRAVE_API_KEY` in `X-Subscription-Token`. Web results only. |
+| `tavily` | `basic`, `fast`, `advanced`, `ultra-fast` | `TAVILY_API_KEY` as Bearer. The key is not a JSON field. |
+| `exa` | `auto`, `fast`, `deep` | `EXA_API_KEY` as Bearer. No page-contents payload. |
+| `parallel` | `turbo`, `fast`, `basic`, `advanced` | `PARALLEL_API_KEY` in `x-api-key`. The query is copied into `objective` and `search_queries`. |
+| `you` | `web` | `YDC_API_KEY` in `X-API-Key`. |
+| `linkup` | `web` | `LINKUP_API_KEY` as Bearer. |
+| `perplexity` | `web` | `PERPLEXITY_API_KEY` as Bearer on `POST /search`. This is the result API, not the Sonar chat model. |
+| `kagi` | `web` | `KAGI_API_KEY` as `Authorization: Bot`. |
+| `bocha` | `web` | `BOCHA_API_KEY` as Bearer. |
+| `jina` | `web` | `JINA_API_KEY` as Bearer on `POST` search. Not the reader host. |
+| `firecrawl` | `web` | `FIRECRAWL_API_KEY` as Bearer. Search only, not scrape. |
+| `serper` | `web` | `SERPER_API_KEY` in `X-API-KEY`. Organic results only. |
+| `dataforseo` | `live` | `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` as Basic. Not the on-page API. |
+| `oxylabs` | `web` | `OXYLABS_USERNAME` and `OXYLABS_PASSWORD` as Basic. Not the universal scraper. |
+| `brightdata` | `web` | `BRIGHTDATA_API_KEY` as Bearer, plus `BRIGHTDATA_ZONE` (letters, digits, `.`, `_`, `-`). The search URL is fixed by the adapter. |
+| `microsoft` | `web` | `MICROSOFT_API_KEY` in `x-apikey`. Web IQ on `api.microsoft.ai`. Passage text only. |
+| `yandex` | `ru`, `tr`, `international` | `YANDEX_API_KEY` as `Api-Key`, plus `YANDEX_FOLDER_ID`. |
+| `baidu` | `standard`, `turbo` | `BAIDU_API_KEY` as Bearer. Web references only. |
+| `searxng` | `web` | `SEARXNG_BASE_URL`. Optional `SEARXNG_API_KEY` as Bearer. |
+| `search-compatible` | `web` | `SEARCH_COMPATIBLE_BASE_URL`. Optional `SEARCH_COMPATIBLE_API_KEY` as Bearer. |
+
+`searxng` and `search-compatible` check the operator URL on every call. The URL rejects a
+username, a query, and a hash. `localhost`, `127.0.0.1`, and `::1` may be `http` or `https`.
+Any other host is public https. Private addresses, link-local, and the cloud metadata address
+are refused, and the key is not sent.
+
+`search-compatible` is the escape for a host this catalog does not name. The wire is
+`POST { "query", "limit" }` and `{ "results": [{ "title", "url", "snippet" }] }`. An app can
+also assign its own factory on `config.search` or on the agent. That factory may close over a
+secret. It must not put the secret on the client, the tool result, or an error. Catalog keys
+are process-global. A principal, a run body, or a tool argument cannot supply a key, a base
+URL, or a factory.
+
+These are not keys. DuckDuckGo's Instant Answer API is not a result list, and DuckDuckGo does
+not syndicate one. Google has no self-serve public-web results API. Custom Search JSON API is
+closed to new customers and ends 1 Jan 2027. `serper` returns Google's result page.
+`dataforseo`, `oxylabs`, and `brightdata` can too. Bing Search API v7 retired on 11 Aug 2025.
+The Bing-index result list is the `microsoft` key. Yahoo BOSS shut down on 31 Mar 2016. Qwant,
+Ecosia, and Startpage have no header-auth results API. Mojeek, SerpAPI, SearchAPI, Zenserp,
+ScaleSERP, ScrapingDog, and CrawlerData document the credential as a query parameter. An
+operator can front one of those with `search-compatible`. OpenAI web search, Anthropic web
+search, and Google Search grounding are model tools, documented under
+[provider web search](#provider-web-search). They are not keys in this registry.
+
+## Provider web search
+
+`@breadai/provider-llm` does not enable vendor web search by being imported.
+`providerLlm` only builds language models. The vendor tools are a separate export,
+`providerWebSearch`, and they run only when an agent sets `model.webSearch: true`.
+
+```ts
+import { providerLlm, providerWebSearch } from '@breadai/provider-llm'
+
+export default defineConfig({
+  providers: providerLlm,
+  providerTools: providerWebSearch,
+})
+```
+
+```ts
+model: {
+  provider: 'anthropic',
+  model: 'claude-opus-4-8',
+  webSearch: true,
+}
+```
+
+`true` is the only value that turns the tool on. Omitted, `false`, and any other value do not.
+`providerOptions.webSearch` does not turn it on. `permissions.allow`, `permissions.ask`, and
+`permissions.deny` do not see these tools, so an allowlist is not a closed set while the flag
+is on. The flag is the only gate. The model chooses the query from the conversation and sends
+it to that provider's search service on the same account as the language-model call. Bread
+does not redact that query and does not fetch the source URLs.
+
+The built-ins are `openai`, `anthropic`, and `google`. Each returns one tool from the same
+default instance `providerLlm` uses. OpenAI attaches `webSearch`. Anthropic calls
+`webSearch_20260318` when that function exists, otherwise the greatest `webSearch_YYYYMMDD`
+key, with `maxUses: 5`. Google attaches `googleSearch` for web results only. The model id
+does not select a different tool. An unknown provider throws `WEB_SEARCH_NOT_SUPPORTED` and
+lists the registered keys.
+
+`generateObject` and tasks ignore the flag. When `model.webSearch` is true and the agent's
+`providers` map has that provider name, bread throws `WEB_SEARCH_NOT_SUPPORTED` and does not
+call the tool factory.
+
+A returned tool that has `execute` is rejected before the model call. A collision is only an
+exact assembled key `web_search` or `google_search`. An agent tool named `web_search` is
+`tool_web_search` and does not throw. Source
+crumbs carry `url` and an optional plain-text `title`. Only `http` and `https` URLs without
+a username or password are kept. A URL longer than 2000 characters is dropped, not
+truncated. Titles are capped at 300 characters. At most eight sources are emitted for one
+`streamText` call. Google's `renderedContent` HTML is not stored and is not a crumb. Hidden
+and mediate supervisors do not forward source crumbs.

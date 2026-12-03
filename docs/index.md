@@ -171,6 +171,7 @@ Compose agents without reaching for a second framework:
 - [Auth](./auth.md)
 - [OTel](./otel.md)
 - [Memory](./memory.md)
+- [Web](./web.md)
 - [AG-UI](./ag-ui.md)
 
 </div>
